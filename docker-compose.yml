@@ -351,6 +351,7 @@ services:
       PUBLIC_URL: https://mail-mcp.richmiles.xyz
       OWNER_PASSWORD_HASH: ${MAIL_MCP_OWNER_PASSWORD_HASH:?Apply richmiles-xyz secrets (mail-mcp allowlist)}
       SERVER_NAME: me@richmiles.xyz mail
+      ALLOW_LOOPBACK_REDIRECTS: "true"
       DATA_DIR: /data
     volumes:
       - mail_mcp_data:/data
