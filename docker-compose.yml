@@ -334,6 +334,29 @@ services:
     networks:
       - internal
 
+  # Mail MCP - claude.ai connector for the me@richmiles.xyz mailbox (repo: miles-automation/mail-mcp)
+  mail-mcp:
+    image: ghcr.io/miles-automation/mail-mcp:${MAIL_MCP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      MAIL_IMAP_HOST: shadow.mxrouting.net
+      MAIL_IMAP_PORT: "993"
+      MAIL_SMTP_HOST: shadow.mxrouting.net
+      MAIL_SMTP_PORT: "465"
+      MAIL_SMTP_SECURITY: ssl
+      MAIL_USERNAME: me@richmiles.xyz
+      MAIL_PASSWORD: ${EMAIL_PASSWORD_me_at_richmiles_xyz:?Apply richmiles-xyz secrets (mail-mcp allowlist)}
+      MAIL_FROM_NAME: Rich Miles
+      PUBLIC_URL: https://mail-mcp.richmiles.xyz
+      OWNER_PASSWORD_HASH: ${MAIL_MCP_OWNER_PASSWORD_HASH:?Apply richmiles-xyz secrets (mail-mcp allowlist)}
+      SERVER_NAME: me@richmiles.xyz mail
+      DATA_DIR: /data
+    volumes:
+      - mail_mcp_data:/data
+    networks:
+      - internal
+
   # Miles Automation - AI consultancy landing page
   miles-automation:
     image: ghcr.io/miles-automation/miles-automation-app:${MILES_AUTOMATION_IMAGE_TAG:-latest}
@@ -658,3 +681,4 @@ volumes:
   registry_data:
   log_shipper_state:
   platform_ci_dispatcher:
+  mail_mcp_data:

@@ -77,6 +77,11 @@ www.richmiles.xyz {
 	redir https://richmiles.xyz{uri} permanent
 }
 
+# Mail MCP - claude.ai custom connector for me@richmiles.xyz
+mail-mcp.richmiles.xyz {
+	reverse_proxy mail-mcp:8000
+}
+
 # Bullshit or Fit
 bullshitorfit.com {
 	import block_lfi
