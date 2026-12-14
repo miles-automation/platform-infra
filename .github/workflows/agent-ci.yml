@@ -1,0 +1,73 @@
+name: Agent CI
+run-name: Agent PR ${{ github.event.number }} head ${{ github.event.pull_request.head.sha }} base ${{ github.event.pull_request.base.sha }} merge ${{ github.sha }}
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Agent checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify and check out the proposed merge
+        env:
+          READ_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY_ID" = 1137176446
+          test "$GITHUB_REPOSITORY" = miles-automation/platform-infra
+          test "$GITHUB_REF" = "refs/pull/$PR_NUMBER/merge"
+          git init --quiet --template=
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git fetch --quiet --no-tags --depth=2 https://github.com/miles-automation/platform-infra.git "$GITHUB_REF"
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 READ_TOKEN
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P FETCH_HEAD)" = "$EXPECTED_BASE $EXPECTED_HEAD"
+          git checkout --quiet --detach "$GITHUB_SHA"
+      - name: Install locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_dir="$(find "$RUNNER_TOOL_CACHE/Python" -mindepth 1 -maxdepth 1 -name '3.13.*' -type d | sort -V | tail -1)/x64/bin"
+          test -x "$python_dir/python"
+          export PATH="$python_dir:$PATH"
+          python -I -c 'import sys; assert sys.version_info[:2] == (3, 13)'
+          printf '%s\n' 'uv==0.9.18 --hash=sha256:3332188fd8d96a68e5001409a52156dced910bf1bc41ec3066534cffcd46eb68' |
+            python -I -m pip --isolated install --require-hashes --no-deps --only-binary=:all: --no-cache-dir --ignore-installed --prefix "$RUNNER_TEMP/agent-uv" -r /dev/stdin
+          uv_dir="$RUNNER_TEMP/agent-uv/bin"
+          test -x "$uv_dir/uv"
+          export PATH="$uv_dir:$PATH"
+          printf '%s\n' "$python_dir" "$uv_dir" >> "$GITHUB_PATH"
+          export UV_PYTHON="$python_dir/python" UV_PYTHON_DOWNLOADS=never UV_LOCKED=1 UV_NO_CACHE=1
+          printf '%s\n' "UV_PYTHON=$UV_PYTHON" UV_PYTHON_DOWNLOADS=never UV_LOCKED=1 UV_NO_CACHE=1 >> "$GITHUB_ENV"
+          venv="$RUNNER_TEMP/agent-venv"
+          python -I -m venv --without-pip "$venv"
+          uv pip install --python "$venv/bin/python" --require-hashes --no-deps --only-binary=:all: -r - <<'LOCK'
+          iniconfig==2.3.1 --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
+          packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+          pluggy==1.7.0 --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec
+          pygments==2.21.0 --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+          pytest==9.2.0 --hash=sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588
+          LOCK
+          uv pip check --python "$venv/bin/python"
+          echo "$venv/bin" >> "$GITHUB_PATH"
+      - name: Run project checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/agent-venv/bin:$PATH"
+          python -I -m compileall -q ci scripts tests
+          python -I -m py_compile bin/platform
+          for f in setup.sh scripts/*.sh; do bash -n "$f"; done
+          docker compose version
+          python -m pytest -q tests
